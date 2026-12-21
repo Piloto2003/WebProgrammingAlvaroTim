@@ -1,0 +1,52 @@
+# Visual Studio & IDE files
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.idea/
+.vscode/*
+!.vscode/settings.json
+
+# Build outputs
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Ll]og/
+[Ll]ogs/
+
+# .NET MAUI / Android / iOS / Windows artifacts
+*.apk
+*.aab
+*.ipa
+*.msix
+*.appx
+AppPackages/
+BundleArtifacts/
+
+# NuGet & packages
+*.nupkg
+*.snupkg
+packages/
+*.nuget.props
+*.nuget.targets
+
+# SQL Server LocalDB files (keep out of Git during active dev; export for final ZIP)
+*.mdf
+*.ldf
+*.ndf
+
+# Local secrets & user-specific dev overrides
+appsettings.Local.json
+secrets.json
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
