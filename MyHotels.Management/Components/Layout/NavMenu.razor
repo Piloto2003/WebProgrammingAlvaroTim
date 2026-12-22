@@ -1,0 +1,43 @@
+﻿<aside class="backoffice-sidebar">
+    <div class="backoffice-brand">
+        <i class="bi bi-building me-2"></i>MyHotels Admin
+    </div>
+
+    <nav class="backoffice-nav nav flex-column">
+        <AuthorizeView Roles="@Roles.Staff">
+            <div class="nav-section-label">Overview</div>
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <i class="bi bi-speedometer2"></i> Dashboard
+            </NavLink>
+
+            <div class="nav-section-label">Catalog</div>
+            <NavLink class="nav-link" href="hotels">
+                <i class="bi bi-buildings"></i> Hotels &amp; Aparthotels
+            </NavLink>
+            <NavLink class="nav-link" href="categories">
+                <i class="bi bi-tags"></i> Categories
+            </NavLink>
+            <NavLink class="nav-link" href="availability-modes">
+                <i class="bi bi-calendar2-check"></i> Availability Modes
+            </NavLink>
+            <NavLink class="nav-link" href="accommodations">
+                <i class="bi bi-door-open"></i> Accommodations
+            </NavLink>
+
+            <div class="nav-section-label">Operations</div>
+            <NavLink class="nav-link" href="reservations">
+                <i class="bi bi-journal-check"></i> Reservations
+            </NavLink>
+            <NavLink class="nav-link" href="clients">
+                <i class="bi bi-people"></i> Clients
+            </NavLink>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="@Roles.Admin">
+            <div class="nav-section-label">Administration</div>
+            <NavLink class="nav-link" href="staff">
+                <i class="bi bi-shield-lock"></i> Staff &amp; Roles
+            </NavLink>
+        </AuthorizeView>
+    </nav>
+</aside>

@@ -1,0 +1,95 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Staff)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+<PageTitle>Dashboard - MyHotels Backoffice</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1 class="h3 mb-1">Dashboard</h1>
+        <p class="text-muted mb-0">Live overview of MyHotels properties, reservations, and pending approvals.</p>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <p class="text-muted">Loading statistics...</p>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Hotels &amp; Aparthotels</div>
+                    <div class="fs-2 fw-bold">@hotelCount</div>
+                    <a href="hotels" class="small text-decoration-none">Manage properties &rarr;</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Accommodations</div>
+                    <div class="fs-2 fw-bold">@accommodationCount</div>
+                    <a href="accommodations" class="small text-decoration-none">Manage catalog &rarr;</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Pending Reservations</div>
+                    <div class="fs-2 fw-bold text-warning">@pendingReservationsCount</div>
+                    <a href="reservations" class="small text-decoration-none">Review reservations &rarr;</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Pending Client Accounts</div>
+                    <div class="fs-2 fw-bold text-primary">@pendingClientsCount</div>
+                    <a href="clients" class="small text-decoration-none">Approve clients &rarr;</a>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool isLoading = true;
+    private int hotelCount;
+    private int accommodationCount;
+    private int pendingReservationsCount;
+    private int pendingClientsCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        hotelCount = await db.Hotels.CountAsync();
+        accommodationCount = await db.Accommodations.CountAsync();
+        pendingReservationsCount = await db.Reservations
+            .CountAsync(r => r.Status == ReservationStatus.Pending);
+
+        var clientRoleId = await db.Roles
+            .Where(r => r.Name == Roles.Client)
+            .Select(r => r.Id)
+            .FirstOrDefaultAsync();
+
+        if (clientRoleId is not null)
+        {
+            pendingClientsCount = await db.Users
+                .Where(u => u.Status == UserStatus.Pending &&
+                            db.UserRoles.Any(ur => ur.UserId == u.Id && ur.RoleId == clientRoleId))
+                .CountAsync();
+        }
+
+        isLoading = false;
+    }
+}

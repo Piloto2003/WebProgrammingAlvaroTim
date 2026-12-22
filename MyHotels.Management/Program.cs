@@ -62,7 +62,11 @@ app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
-
+app.MapPost("/account/logout", async (SignInManager<ApplicationUser> signInManager) =>
+{
+    await signInManager.SignOutAsync();
+    return Results.LocalRedirect("/account/login");
+}).RequireAuthorization();
 app.MapRazorComponents<MyHotels.Management.App>()
     .AddInteractiveServerRenderMode();
 

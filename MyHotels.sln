@@ -115,4 +115,7 @@ Global
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {5662B4F4-4291-46AF-B8EB-53EAFD30485F}
+	EndGlobalSection
 EndGlobal

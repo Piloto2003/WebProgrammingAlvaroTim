@@ -1,0 +1,41 @@
+﻿@inherits LayoutComponentBase
+
+<div class="backoffice-shell">
+    <AuthorizeView Roles="@Roles.Staff">
+        <NavMenu />
+    </AuthorizeView>
+
+    <div class="backoffice-main">
+        <AuthorizeView Roles="@Roles.Staff">
+            <header class="backoffice-topbar">
+                <span class="text-muted small">MyHotels Store Management Backoffice</span>
+
+                <div class="d-flex align-items-center gap-3">
+                    <span class="small">
+                        <i class="bi bi-person-circle me-1"></i>
+                        <strong>@context.User.Identity?.Name</strong>
+                        @if (context.User.IsInRole(Roles.Admin))
+                        {
+                            <span class="badge bg-danger ms-1">Admin</span>
+                        }
+                        else if (context.User.IsInRole(Roles.Employee))
+                        {
+                            <span class="badge bg-primary ms-1">Employee</span>
+                        }
+                    </span>
+
+                    <form action="account/logout" method="post" class="m-0">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-box-arrow-right me-1"></i>Logout
+                        </button>
+                    </form>
+                </div>
+            </header>
+        </AuthorizeView>
+
+        <main class="backoffice-content">
+            @Body
+        </main>
+    </div>
+</div>
