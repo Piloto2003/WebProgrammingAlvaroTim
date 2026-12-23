@@ -1,0 +1,791 @@
+﻿@page "/staff"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Admin)]
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Identity
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IServiceScopeFactory ScopeFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Staff &amp; Roles - MyHotels Backoffice</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Staff &amp; Roles</h1>
+        <p class="text-muted small mb-0">Administrator-only management of Employee and Administrator accounts.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenCreateModal">
+        <i class="bi bi-person-plus me-1"></i>New Staff Account
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @(statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input type="search" class="form-control" placeholder="Search by name or email..."
+                       @bind="searchTerm" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="roleFilter">
+                    <option value="">All Staff Roles</option>
+                    <option value="@Roles.Admin">@Roles.Admin</option>
+                    <option value="@Roles.Employee">@Roles.Employee</option>
+                </select>
+            </div>
+            <div class="col-md-4 text-md-end text-muted small">
+                Showing @FilteredStaff.Count() of @staffMembers.Count staff account(s)
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <QuickGrid Items="FilteredStaff" Pagination="pagination" Class="table table-hover align-middle mb-0">
+            <TemplateColumn Title="Staff Member" Sortable="true" SortBy="GridSort<StaffListItem>.ByAscending(s => s.FullName)">
+                <div class="fw-semibold">
+                    @(string.IsNullOrWhiteSpace(context.FullName) ? "(No Name)" : context.FullName)
+                    @if (context.Id == currentUserId)
+                    {
+                        <span class="badge bg-info-subtle text-info-emphasis ms-1">You</span>
+                    }
+                </div>
+                <div class="small text-muted">@context.Email</div>
+            </TemplateColumn>
+
+            <PropertyColumn Property="s => s.MobilePhone" Title="Phone" />
+
+            <TemplateColumn Title="Role" Sortable="true" SortBy="GridSort<StaffListItem>.ByAscending(s => s.Role)">
+                <span class="badge @(context.Role == Roles.Admin ? "bg-danger" : "bg-primary")">
+                    @context.Role
+                </span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Status" Sortable="true" SortBy="GridSort<StaffListItem>.ByAscending(s => s.Status)">
+                <span class="badge @(context.Status == UserStatus.Active ? "bg-success" : "bg-secondary")">
+                    @context.Status
+                </span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Created" Sortable="true" SortBy="GridSort<StaffListItem>.ByAscending(s => s.RegisteredAt)">
+                @context.RegisteredAt.ToLocalTime().ToString("dd/MM/yyyy")
+            </TemplateColumn>
+
+            <TemplateColumn Title="Actions" Class="text-end">
+                <div class="d-inline-flex gap-1">
+                    <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenEditModal(context)">
+                        <i class="bi bi-pencil me-1"></i>Edit
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" title="Reset Password"
+                            @onclick="() => OpenResetPasswordModal(context)">
+                        <i class="bi bi-key"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger" title="Delete Account"
+                            disabled="@(context.Id == currentUserId)"
+                            @onclick="() => PromptDeleteAsync(context)">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            </TemplateColumn>
+        </QuickGrid>
+    </div>
+    <div class="card-footer bg-white">
+        <Paginator State="pagination" />
+    </div>
+</div>
+
+@if (showCreateModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">New Staff Account</h5>
+                    <button type="button" class="btn-close" @onclick="() => showCreateModal = false"></button>
+                </div>
+
+                <EditForm Model="createModel" OnValidSubmit="CreateStaffAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">First Name</label>
+                                <InputText @bind-Value="createModel.FirstName" class="form-control" />
+                                <ValidationMessage For="() => createModel.FirstName" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Last Name</label>
+                                <InputText @bind-Value="createModel.LastName" class="form-control" />
+                                <ValidationMessage For="() => createModel.LastName" class="text-danger small" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Email</label>
+                                <InputText @bind-Value="createModel.Email" class="form-control" />
+                                <ValidationMessage For="() => createModel.Email" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Mobile Phone</label>
+                                <InputText @bind-Value="createModel.MobilePhone" class="form-control" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Role</label>
+                                <InputSelect @bind-Value="createModel.Role" class="form-select">
+                                    <option value="@Roles.Employee">@Roles.Employee</option>
+                                    <option value="@Roles.Admin">@Roles.Admin</option>
+                                </InputSelect>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Initial Password</label>
+                                <InputText type="password" @bind-Value="createModel.Password" class="form-control" />
+                                <ValidationMessage For="() => createModel.Password" class="text-danger small" />
+                                <div class="form-text">Min 6 chars with uppercase, lowercase, digit, and symbol.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => showCreateModal = false">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                            @(isSaving ? "Creating..." : "Create Account")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showEditModal)
+{
+    var isEditingSelf = editModel.Id == currentUserId;
+
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Edit Staff Member</h5>
+                    <button type="button" class="btn-close" @onclick="() => showEditModal = false"></button>
+                </div>
+
+                <EditForm Model="editModel" OnValidSubmit="SaveEditStaffAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <input type="text" class="form-control" value="@editModel.Email" disabled />
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">First Name</label>
+                                <InputText @bind-Value="editModel.FirstName" class="form-control" />
+                                <ValidationMessage For="() => editModel.FirstName" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Last Name</label>
+                                <InputText @bind-Value="editModel.LastName" class="form-control" />
+                                <ValidationMessage For="() => editModel.LastName" class="text-danger small" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Mobile Phone</label>
+                                <InputText @bind-Value="editModel.MobilePhone" class="form-control" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Role</label>
+                                <InputSelect @bind-Value="editModel.Role" class="form-select" disabled="@isEditingSelf">
+                                    <option value="@Roles.Employee">@Roles.Employee</option>
+                                    <option value="@Roles.Admin">@Roles.Admin</option>
+                                </InputSelect>
+                                @if (isEditingSelf)
+                                {
+                                    <div class="form-text">You cannot demote your own Admin role.</div>
+                                }
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Status</label>
+                                <InputSelect @bind-Value="editModel.Status" class="form-select" disabled="@isEditingSelf">
+                                    <option value="@UserStatus.Active">@UserStatus.Active</option>
+                                    <option value="@UserStatus.Inactive">@UserStatus.Inactive</option>
+                                </InputSelect>
+                                @if (isEditingSelf)
+                                {
+                                    <div class="form-text">You cannot deactivate your own account.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => showEditModal = false">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                            @(isSaving ? "Saving..." : "Save Changes")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (showResetModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Reset Password</h5>
+                    <button type="button" class="btn-close" @onclick="() => showResetModal = false"></button>
+                </div>
+
+                <EditForm Model="resetModel" OnValidSubmit="ResetPasswordAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+
+                        <p class="small text-muted">Setting a new password for <strong>@resetModel.Email</strong>.</p>
+
+                        <div class="mb-3">
+                            <label class="form-label">New Password</label>
+                            <InputText type="password" @bind-Value="resetModel.NewPassword" class="form-control" />
+                            <ValidationMessage For="() => resetModel.NewPassword" class="text-danger small" />
+                            <div class="form-text">Min 6 chars with uppercase, lowercase, digit, and symbol.</div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => showResetModal = false">Cancel</button>
+                        <button type="submit" class="btn btn-warning" disabled="@isSaving">
+                            @(isSaving ? "Updating..." : "Reset Password")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (deleteCandidate is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Staff Account</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(deleteBlockReason))
+                    {
+                        <div class="alert alert-warning mb-0">
+                            @deleteBlockReason
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="mb-2">
+                            Are you sure you want to permanently delete
+                            <strong>@deleteCandidate.FullName</strong> (@deleteCandidate.Email)?
+                        </p>
+                        <p class="small text-muted mb-0">
+                            Role: <span class="badge @(deleteCandidate.Role == Roles.Admin ? "bg-danger" : "bg-primary")">@deleteCandidate.Role</span>.
+                            This action cannot be undone.
+                        </p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseDeleteModal">Close</button>
+                    @if (string.IsNullOrEmpty(deleteBlockReason))
+                    {
+                        <button type="button" class="btn btn-danger" disabled="@isSaving" @onclick="ConfirmDeleteAsync">
+                            @(isSaving ? "Deleting..." : "Delete")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<StaffListItem> staffMembers = [];
+    private PaginationState pagination = new() { ItemsPerPage = 10 };
+    private string searchTerm = string.Empty;
+    private string roleFilter = string.Empty;
+    private string? currentUserId;
+    private StaffListItem? deleteCandidate;
+    private string? deleteBlockReason;
+
+
+    private bool showCreateModal;
+    private bool showEditModal;
+    private bool showResetModal;
+    private bool isSaving;
+    private string? modalError;
+    private string? statusMessage;
+    private bool statusIsError;
+
+    private CreateStaffInput createModel = new();
+    private EditStaffInput editModel = new();
+    private ResetPasswordInput resetModel = new();
+
+    private IQueryable<StaffListItem> FilteredStaff => staffMembers
+        .Where(s =>
+            (string.IsNullOrWhiteSpace(searchTerm) ||
+             s.FullName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             s.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(roleFilter) || s.Role == roleFilter))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await LoadStaffAsync();
+    }
+
+    private async Task LoadStaffAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var staffRoles = await db.Roles
+            .AsNoTracking()
+            .Where(r => r.Name == Roles.Admin || r.Name == Roles.Employee)
+            .Select(r => new { r.Id, r.Name })
+            .ToListAsync();
+
+        var roleMap = staffRoles.ToDictionary(r => r.Id, r => r.Name ?? string.Empty);
+        var staffRoleIds = roleMap.Keys.ToList();
+
+        var userRoleLinks = await db.UserRoles
+            .AsNoTracking()
+            .Where(ur => staffRoleIds.Contains(ur.RoleId))
+            .ToListAsync();
+
+        var staffUserIds = userRoleLinks.Select(ur => ur.UserId).Distinct().ToList();
+
+        var users = await db.Users
+            .AsNoTracking()
+            .Where(u => staffUserIds.Contains(u.Id))
+            .OrderBy(u => u.Email)
+            .ToListAsync();
+
+        staffMembers = users.Select(u =>
+        {
+            var assignedRoles = userRoleLinks
+                .Where(ur => ur.UserId == u.Id && roleMap.ContainsKey(ur.RoleId))
+                .Select(ur => roleMap[ur.RoleId])
+                .ToList();
+
+            var primaryRole = assignedRoles.Contains(Roles.Admin) ? Roles.Admin : Roles.Employee;
+
+            return new StaffListItem
+            {
+                Id = u.Id,
+                FirstName = u.FirstName ?? string.Empty,
+                LastName = u.LastName ?? string.Empty,
+                Email = u.Email ?? string.Empty,
+                MobilePhone = u.MobilePhone,
+                Role = primaryRole,
+                Status = u.Status,
+                RegisteredAt = u.RegisteredAt
+            };
+        })
+        .OrderBy(s => s.Role == Roles.Admin ? 0 : 1)
+        .ThenBy(s => s.Email)
+        .ToList();
+    }
+
+    private void OpenCreateModal()
+    {
+        createModel = new CreateStaffInput { Role = Roles.Employee };
+        modalError = null;
+        showCreateModal = true;
+    }
+
+    private void OpenEditModal(StaffListItem item)
+    {
+        editModel = new EditStaffInput
+        {
+            Id = item.Id,
+            Email = item.Email,
+            FirstName = item.FirstName,
+            LastName = item.LastName,
+            MobilePhone = item.MobilePhone,
+            Role = item.Role,
+            Status = item.Status
+        };
+        modalError = null;
+        showEditModal = true;
+    }
+
+    private void OpenResetPasswordModal(StaffListItem item)
+    {
+        resetModel = new ResetPasswordInput
+        {
+            Id = item.Id,
+            Email = item.Email
+        };
+        modalError = null;
+        showResetModal = true;
+    }
+
+    private async Task CreateStaffAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var email = createModel.Email.Trim();
+            if (await userManager.FindByEmailAsync(email) is not null)
+            {
+                modalError = $"An account with email '{email}' already exists.";
+                return;
+            }
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true,
+                FirstName = createModel.FirstName.Trim(),
+                LastName = createModel.LastName.Trim(),
+                MobilePhone = string.IsNullOrWhiteSpace(createModel.MobilePhone) ? null : createModel.MobilePhone.Trim(),
+                Status = UserStatus.Active,
+                RegisteredAt = DateTime.UtcNow
+            };
+
+            var createResult = await userManager.CreateAsync(user, createModel.Password);
+            if (!createResult.Succeeded)
+            {
+                modalError = string.Join(" ", createResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            var roleResult = await userManager.AddToRoleAsync(user, createModel.Role);
+            if (!roleResult.Succeeded)
+            {
+                modalError = string.Join(" ", roleResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            statusMessage = $"{createModel.Role} account '{email}' created.";
+            statusIsError = false;
+            showCreateModal = false;
+            await LoadStaffAsync();
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task SaveEditStaffAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            if (editModel.Id == currentUserId &&
+                (editModel.Role != Roles.Admin || editModel.Status != UserStatus.Active))
+            {
+                modalError = "You cannot demote or deactivate your own Administrator account.";
+                return;
+            }
+
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByIdAsync(editModel.Id);
+            if (user is null)
+            {
+                modalError = "Staff account no longer exists.";
+                return;
+            }
+
+            user.FirstName = editModel.FirstName.Trim();
+            user.LastName = editModel.LastName.Trim();
+            user.MobilePhone = string.IsNullOrWhiteSpace(editModel.MobilePhone) ? null : editModel.MobilePhone.Trim();
+            user.Status = editModel.Status;
+
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                modalError = string.Join(" ", updateResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            // Update staff role cleanly if switched between Admin and Employee
+            var currentRoles = await userManager.GetRolesAsync(user);
+            var staffRolesToRemove = currentRoles
+                .Where(r => (r == Roles.Admin || r == Roles.Employee) && r != editModel.Role)
+                .ToList();
+
+            if (staffRolesToRemove.Count > 0)
+            {
+                await userManager.RemoveFromRolesAsync(user, staffRolesToRemove);
+            }
+
+            if (!await userManager.IsInRoleAsync(user, editModel.Role))
+            {
+                await userManager.AddToRoleAsync(user, editModel.Role);
+            }
+
+            statusMessage = $"Staff account '{user.Email}' updated.";
+            statusIsError = false;
+            showEditModal = false;
+            await LoadStaffAsync();
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ResetPasswordAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByIdAsync(resetModel.Id);
+            if (user is null)
+            {
+                modalError = "Staff account no longer exists.";
+                return;
+            }
+
+            var token = await userManager.GeneratePasswordResetTokenAsync(user);
+            var result = await userManager.ResetPasswordAsync(user, token, resetModel.NewPassword);
+            if (!result.Succeeded)
+            {
+                modalError = string.Join(" ", result.Errors.Select(e => e.Description));
+                return;
+            }
+
+            statusMessage = $"Password updated for '{user.Email}'.";
+            statusIsError = false;
+            showResetModal = false;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+    private async Task PromptDeleteAsync(StaffListItem item)
+    {
+        deleteBlockReason = null;
+
+        if (item.Id == currentUserId)
+        {
+            deleteBlockReason = "You cannot delete your own Administrator account.";
+        }
+        else if (item.Status != UserStatus.Inactive)
+        {
+            deleteBlockReason = $"'{item.Email}' is currently {item.Status}. Active staff accounts cannot be deleted directly—edit the account and set its status to Inactive first.";
+        }
+        else if (item.Role == Roles.Admin &&
+                 !staffMembers.Any(s => s.Id != item.Id && s.Role == Roles.Admin && s.Status == UserStatus.Active))
+        {
+            deleteBlockReason = "Cannot delete the last active Administrator account.";
+        }
+        else
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (await db.Reservations.AnyAsync(r => r.UserId == item.Id))
+            {
+                deleteBlockReason = $"'{item.Email}' cannot be deleted because it has linked reservation records. Keep the account Inactive instead.";
+            }
+        }
+
+        deleteCandidate = item;
+    }
+
+    private void CloseDeleteModal()
+    {
+        deleteCandidate = null;
+        deleteBlockReason = null;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (deleteCandidate is null) return;
+
+        isSaving = true;
+        try
+        {
+            if (deleteCandidate.Id == currentUserId)
+            {
+                statusMessage = "You cannot delete your own Administrator account.";
+                statusIsError = true;
+                CloseDeleteModal();
+                return;
+            }
+
+            await using (var db = await DbFactory.CreateDbContextAsync())
+            {
+                if (await db.Reservations.AnyAsync(r => r.UserId == deleteCandidate.Id))
+                {
+                    statusMessage = $"Cannot delete '{deleteCandidate.Email}' because it has linked reservations.";
+                    statusIsError = true;
+                    CloseDeleteModal();
+                    return;
+                }
+            }
+
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByIdAsync(deleteCandidate.Id);
+            if (user is null)
+            {
+                statusMessage = "Staff account no longer exists.";
+                statusIsError = true;
+                CloseDeleteModal();
+                await LoadStaffAsync();
+                return;
+            }
+
+            if (user.Status != UserStatus.Inactive)
+            {
+                statusMessage = $"Cannot delete '{user.Email}' because the account is currently {user.Status}. Deactivate it first.";
+                statusIsError = true;
+                CloseDeleteModal();
+                await LoadStaffAsync();
+                return;
+            }
+
+            if (await userManager.IsInRoleAsync(user, Roles.Admin))
+            {
+                var admins = await userManager.GetUsersInRoleAsync(Roles.Admin);
+                var hasOtherActiveAdmin = admins.Any(a => a.Id != user.Id && a.Status == UserStatus.Active);
+                if (!hasOtherActiveAdmin)
+                {
+                    statusMessage = "Cannot delete the last active Administrator account.";
+                    statusIsError = true;
+                    CloseDeleteModal();
+                    return;
+                }
+            }
+
+            var result = await userManager.DeleteAsync(user);
+            if (!result.Succeeded)
+            {
+                statusMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+                statusIsError = true;
+                CloseDeleteModal();
+                return;
+            }
+
+            statusMessage = $"Staff account '{deleteCandidate.Email}' deleted.";
+            statusIsError = false;
+            CloseDeleteModal();
+            await LoadStaffAsync();
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private sealed class StaffListItem
+    {
+        public string Id { get; set; } = string.Empty;
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string FullName => $"{FirstName} {LastName}".Trim();
+        public string Email { get; set; } = string.Empty;
+        public string? MobilePhone { get; set; }
+        public string Role { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public DateTime RegisteredAt { get; set; }
+    }
+
+    private sealed class CreateStaffInput
+    {
+        [Required(ErrorMessage = "First name is required.")]
+        [StringLength(100)]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Last name is required.")]
+        [StringLength(100)]
+        public string LastName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Email is required.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        public string Email { get; set; } = string.Empty;
+
+        [StringLength(20)]
+        public string? MobilePhone { get; set; }
+
+        [Required]
+        public string Role { get; set; } = Roles.Employee;
+
+        [Required(ErrorMessage = "Password is required.")]
+        [MinLength(6, ErrorMessage = "Password must be at least 6 characters.")]
+        public string Password { get; set; } = string.Empty;
+    }
+
+    private sealed class EditStaffInput
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "First name is required.")]
+        [StringLength(100)]
+        public string FirstName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Last name is required.")]
+        [StringLength(100)]
+        public string LastName { get; set; } = string.Empty;
+
+        [StringLength(20)]
+        public string? MobilePhone { get; set; }
+
+        [Required]
+        public string Role { get; set; } = Roles.Employee;
+
+        [Required]
+        public string Status { get; set; } = UserStatus.Active;
+    }
+
+    private sealed class ResetPasswordInput
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "New password is required.")]
+        [MinLength(6, ErrorMessage = "Password must be at least 6 characters.")]
+        public string NewPassword { get; set; } = string.Empty;
+    }
+}

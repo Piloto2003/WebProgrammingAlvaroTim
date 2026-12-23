@@ -1,0 +1,473 @@
+﻿@page "/clients"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Staff)]
+@using Microsoft.AspNetCore.Identity
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>Clients - MyHotels Backoffice</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Clients</h1>
+        <p class="text-muted small mb-0">Approve pending registrations and manage client account status.</p>
+    </div>
+    <button class="btn btn-outline-secondary btn-sm" @onclick="LoadClientsAsync">
+        <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @(statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input type="search" class="form-control" placeholder="Search by name, email, or NIF..."
+                       @bind="searchTerm" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="statusFilter">
+                    <option value="">All Statuses</option>
+                    <option value="@UserStatus.Pending">@UserStatus.Pending</option>
+                    <option value="@UserStatus.Active">@UserStatus.Active</option>
+                    <option value="@UserStatus.Inactive">@UserStatus.Inactive</option>
+                </select>
+            </div>
+            <div class="col-md-4 text-md-end text-muted small">
+                Showing @FilteredClients.Count() of @clients.Count client(s)
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <QuickGrid Items="FilteredClients" Pagination="pagination" Class="table table-hover align-middle mb-0">
+            <TemplateColumn Title="Client" Sortable="true" SortBy="GridSort<ClientListItem>.ByAscending(c => c.FullName)">
+                <div class="fw-semibold">@(string.IsNullOrWhiteSpace(context.FullName) ? "(No Name)" : context.FullName)</div>
+                <div class="small text-muted">@context.Email</div>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Contact / NIF">
+                <div class="small">@(string.IsNullOrWhiteSpace(context.MobilePhone) ? "—" : context.MobilePhone)</div>
+                <div class="small text-muted">NIF: @(string.IsNullOrWhiteSpace(context.TaxId) ? "—" : context.TaxId)</div>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Registered" Sortable="true" SortBy="GridSort<ClientListItem>.ByAscending(c => c.RegisteredAt)">
+                @context.RegisteredAt.ToLocalTime().ToString("dd/MM/yyyy")
+            </TemplateColumn>
+
+            <TemplateColumn Title="Reservations" Sortable="true" SortBy="GridSort<ClientListItem>.ByAscending(c => c.ReservationCount)">
+                <span class="badge bg-secondary-subtle text-secondary-emphasis">@context.ReservationCount</span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Status" Sortable="true" SortBy="GridSort<ClientListItem>.ByAscending(c => c.Status)">
+                <span class="badge @GetStatusBadgeClass(context.Status)">@context.Status</span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Actions" Class="text-end">
+                <div class="d-inline-flex gap-1">
+                    @if (context.Status == UserStatus.Pending)
+                    {
+                        <button class="btn btn-sm btn-success" disabled="@isProcessing"
+                                @onclick="() => UpdateClientStatusAsync(context.Id, UserStatus.Active)">
+                            <i class="bi bi-check-lg me-1"></i>Approve
+                        </button>
+                        <button class="btn btn-sm btn-outline-warning" disabled="@isProcessing"
+                                @onclick="() => UpdateClientStatusAsync(context.Id, UserStatus.Inactive)">
+                            Deactivate
+                        </button>
+                    }
+                    else if (context.Status == UserStatus.Active)
+                    {
+                        <button class="btn btn-sm btn-outline-warning" disabled="@isProcessing"
+                                @onclick="() => UpdateClientStatusAsync(context.Id, UserStatus.Inactive)">
+                            Deactivate
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn btn-sm btn-outline-success" disabled="@isProcessing"
+                                @onclick="() => UpdateClientStatusAsync(context.Id, UserStatus.Active)">
+                            Activate
+                        </button>
+                    }
+
+                    <button class="btn btn-sm btn-outline-secondary" title="View Details"
+                            @onclick="() => OpenDetailsModal(context.Id)">
+                        <i class="bi bi-eye"></i>
+                    </button>
+
+                    <button class="btn btn-sm btn-outline-danger" title="Delete Client"
+                            @onclick="() => PromptDeleteAsync(context)">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </div>
+            </TemplateColumn>
+        </QuickGrid>
+    </div>
+    <div class="card-footer bg-white">
+        <Paginator State="pagination" />
+    </div>
+</div>
+
+@if (selectedClient is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0">
+                            @($"{selectedClient.FirstName} {selectedClient.LastName}".Trim())
+                            <span class="badge @GetStatusBadgeClass(selectedClient.Status) ms-2">@selectedClient.Status</span>
+                        </h5>
+                        <small class="text-muted">@selectedClient.Email</small>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => selectedClient = null"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 bg-light h-100">
+                                <div class="small text-uppercase text-muted fw-semibold mb-2">Account Details</div>
+                                <div class="small mb-1"><strong>Registered:</strong> @selectedClient.RegisteredAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</div>
+                                <div class="small mb-1"><strong>Phone:</strong> @(selectedClient.MobilePhone ?? "—")</div>
+                                <div class="small mb-1"><strong>NIF / Tax ID:</strong> @(selectedClient.TaxId ?? "—")</div>
+                                <div class="small"><strong>Total Reservations:</strong> @selectedClient.Reservations.Count</div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 bg-light h-100">
+                                <div class="small text-uppercase text-muted fw-semibold mb-2">Address</div>
+                                @if (selectedClient.Address is not null)
+                                {
+                                    <div class="small">@selectedClient.Address.Street</div>
+                                    <div class="small">@selectedClient.Address.Locality</div>
+                                    <div class="small">@selectedClient.Address.PostalCode @selectedClient.Address.City</div>
+                                    <div class="small">@selectedClient.Address.Country</div>
+                                }
+                                else
+                                {
+                                    <div class="small text-muted">No address provided.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer d-flex justify-content-between">
+                    <div>
+                        @if (selectedClient.Status != UserStatus.Active)
+                        {
+                            <button class="btn btn-success btn-sm" disabled="@isProcessing"
+                                    @onclick="() => UpdateClientStatusAsync(selectedClient.Id, UserStatus.Active)">
+                                <i class="bi bi-check-lg me-1"></i>Set Active
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-outline-warning btn-sm" disabled="@isProcessing"
+                                    @onclick="() => UpdateClientStatusAsync(selectedClient.Id, UserStatus.Inactive)">
+                                Deactivate Account
+                            </button>
+                        }
+                    </div>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => selectedClient = null">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@if (deleteCandidate is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Client Account</h5>
+                    <button type="button" class="btn-close" @onclick="CloseDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(deleteBlockReason))
+                    {
+                        <div class="alert alert-warning mb-0">
+                            @deleteBlockReason
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="mb-2">
+                            Are you sure you want to permanently delete
+                            <strong>@(string.IsNullOrWhiteSpace(deleteCandidate.FullName) ? deleteCandidate.Email : deleteCandidate.FullName)</strong>
+                            (@deleteCandidate.Email)?
+                        </p>
+                        <p class="small text-muted mb-0">
+                            This permanently removes the client profile and any saved favorites. This action cannot be undone.
+                        </p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseDeleteModal">Close</button>
+                    @if (string.IsNullOrEmpty(deleteBlockReason))
+                    {
+                        <button type="button" class="btn btn-danger" disabled="@isProcessing" @onclick="ConfirmDeleteAsync">
+                            @(isProcessing ? "Deleting..." : "Delete")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ClientListItem> clients = [];
+    private PaginationState pagination = new() { ItemsPerPage = 10 };
+    private string searchTerm = string.Empty;
+    private string statusFilter = string.Empty;
+    private ClientListItem? deleteCandidate;
+    private string? deleteBlockReason;
+
+    private ApplicationUser? selectedClient;
+    private bool isProcessing;
+    private string? statusMessage;
+    private bool statusIsError;
+
+    private IQueryable<ClientListItem> FilteredClients => clients
+        .Where(c =>
+            (string.IsNullOrWhiteSpace(searchTerm) ||
+             c.FullName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             c.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             (c.TaxId?.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ?? false)) &&
+            (string.IsNullOrWhiteSpace(statusFilter) || c.Status == statusFilter))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadClientsAsync();
+
+    private async Task LoadClientsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var clientRoleId = await db.Roles
+            .AsNoTracking()
+            .Where(r => r.Name == Roles.Client)
+            .Select(r => r.Id)
+            .FirstOrDefaultAsync();
+
+        if (clientRoleId is null)
+        {
+            clients = [];
+            return;
+        }
+
+        clients = await db.Users
+            .AsNoTracking()
+            .Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id && ur.RoleId == clientRoleId))
+            .OrderBy(u => u.Status == UserStatus.Pending ? 0 : (u.Status == UserStatus.Active ? 1 : 2))
+            .ThenByDescending(u => u.RegisteredAt)
+            .Select(u => new ClientListItem
+            {
+                Id = u.Id,
+                FullName = ((u.FirstName ?? "") + " " + (u.LastName ?? "")).Trim(),
+                Email = u.Email ?? string.Empty,
+                MobilePhone = u.MobilePhone,
+                TaxId = u.TaxId,
+                Status = u.Status,
+                RegisteredAt = u.RegisteredAt,
+                ReservationCount = u.Reservations.Count
+            })
+            .ToListAsync();
+    }
+
+    private async Task OpenDetailsModal(string userId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        selectedClient = await db.Users
+            .AsNoTracking()
+            .Include(u => u.Address)
+            .Include(u => u.Reservations)
+            .FirstOrDefaultAsync(u => u.Id == userId);
+    }
+
+    private async Task UpdateClientStatusAsync(string userId, string newStatus)
+    {
+        isProcessing = true;
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByIdAsync(userId);
+            if (user is null)
+            {
+                statusMessage = "Client account not found.";
+                statusIsError = true;
+                return;
+            }
+
+            user.Status = newStatus;
+            var result = await userManager.UpdateAsync(user);
+
+            if (!result.Succeeded)
+            {
+                statusMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+                statusIsError = true;
+                return;
+            }
+
+            statusMessage = $"Client '{user.Email}' status updated to {newStatus}.";
+            statusIsError = false;
+
+            await LoadClientsAsync();
+
+            if (selectedClient?.Id == userId)
+            {
+                await OpenDetailsModal(userId);
+            }
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task PromptDeleteAsync(ClientListItem item)
+    {
+        deleteBlockReason = null;
+
+        if (item.Status != UserStatus.Inactive)
+        {
+            deleteBlockReason = $"'{item.Email}' is currently {item.Status}. Client accounts must be set to Inactive before they can be deleted.";
+        }
+        else
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var reservationCount = await db.Reservations.CountAsync(r => r.UserId == item.Id);
+            if (reservationCount > 0)
+            {
+                deleteBlockReason = $"'{item.Email}' cannot be permanently deleted because the account has {reservationCount} reservation record(s). Keep the account Inactive to preserve booking history.";
+            }
+        }
+
+        deleteCandidate = item;
+    }
+
+    private void CloseDeleteModal()
+    {
+        deleteCandidate = null;
+        deleteBlockReason = null;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (deleteCandidate is null) return;
+
+        isProcessing = true;
+        try
+        {
+            await using (var db = await DbFactory.CreateDbContextAsync())
+            {
+                if (await db.Reservations.AnyAsync(r => r.UserId == deleteCandidate.Id))
+                {
+                    statusMessage = $"Cannot delete '{deleteCandidate.Email}' because the account has existing reservations.";
+                    statusIsError = true;
+                    CloseDeleteModal();
+                    await LoadClientsAsync();
+                    return;
+                }
+            }
+
+            using var scope = ScopeFactory.CreateScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+            var user = await userManager.FindByIdAsync(deleteCandidate.Id);
+            if (user is null)
+            {
+                statusMessage = "Client account no longer exists.";
+                statusIsError = true;
+                CloseDeleteModal();
+                await LoadClientsAsync();
+                return;
+            }
+
+            if (user.Status != UserStatus.Inactive)
+            {
+                statusMessage = $"Cannot delete '{user.Email}' because the account is currently {user.Status}. Deactivate it first.";
+                statusIsError = true;
+                CloseDeleteModal();
+                await LoadClientsAsync();
+                return;
+            }
+
+            var addressId = user.AddressId;
+            var result = await userManager.DeleteAsync(user);
+            if (!result.Succeeded)
+            {
+                statusMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+                statusIsError = true;
+                CloseDeleteModal();
+                return;
+            }
+
+            // Clean up orphaned address if no other user references it
+            if (addressId.HasValue)
+            {
+                await using var db = await DbFactory.CreateDbContextAsync();
+                var addressInUse = await db.Users.AnyAsync(u => u.AddressId == addressId.Value);
+                if (!addressInUse)
+                {
+                    var address = await db.Addresses.FirstOrDefaultAsync(a => a.Id == addressId.Value);
+                    if (address is not null)
+                    {
+                        db.Addresses.Remove(address);
+                        await db.SaveChangesAsync();
+                    }
+                }
+            }
+
+            if (selectedClient?.Id == deleteCandidate.Id)
+            {
+                selectedClient = null;
+            }
+
+            statusMessage = $"Client account '{deleteCandidate.Email}' deleted.";
+            statusIsError = false;
+            CloseDeleteModal();
+            await LoadClientsAsync();
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private static string GetStatusBadgeClass(string status) => status switch
+    {
+        UserStatus.Pending => "bg-warning text-dark",
+        UserStatus.Active => "bg-success",
+        UserStatus.Inactive => "bg-secondary",
+        _ => "bg-secondary"
+    };
+
+    private sealed class ClientListItem
+    {
+        public string Id { get; set; } = string.Empty;
+        public string FullName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string? MobilePhone { get; set; }
+        public string? TaxId { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public DateTime RegisteredAt { get; set; }
+        public int ReservationCount { get; set; }
+    }
+}

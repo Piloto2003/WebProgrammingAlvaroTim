@@ -1,0 +1,465 @@
+﻿@page "/reservations"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Staff)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+<PageTitle>Reservations - MyHotels Backoffice</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Reservations</h1>
+        <p class="text-muted small mb-0">Confirm, reject, verify payment, and dispatch booking documents.</p>
+    </div>
+    <button class="btn btn-outline-secondary btn-sm" @onclick="LoadReservationsAsync">
+        <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @(statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-4">
+                <input type="search" class="form-control" placeholder="Search by ID, client name/email, or hotel..."
+                       @bind="searchTerm" @bind:event="oninput" />
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="statusFilter">
+                    <option value="">All Statuses</option>
+                    <option value="@ReservationStatus.Pending">@ReservationStatus.Pending</option>
+                    <option value="@ReservationStatus.Confirmed">@ReservationStatus.Confirmed</option>
+                    <option value="@ReservationStatus.Dispatched">@ReservationStatus.Dispatched</option>
+                    <option value="@ReservationStatus.Rejected">@ReservationStatus.Rejected</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <select class="form-select" @bind="hotelFilterId">
+                    <option value="0">All Hotels</option>
+                    @foreach (var hotel in hotelOptions)
+                    {
+                        <option value="@hotel.Id">@hotel.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2 text-md-end text-muted small">
+                @FilteredReservations.Count() reservation(s)
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <QuickGrid Items="FilteredReservations" Pagination="pagination" Class="table table-hover align-middle mb-0">
+            <TemplateColumn Title="ID" Sortable="true" SortBy="GridSort<ReservationListItem>.ByAscending(r => r.Id)">
+                <span class="fw-semibold">#@context.Id</span>
+                <div class="small text-muted">@context.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</div>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Client" Sortable="true" SortBy="GridSort<ReservationListItem>.ByAscending(r => r.ClientEmail)">
+                <div class="fw-semibold">@context.ClientName</div>
+                <div class="small text-muted">@context.ClientEmail</div>
+            </TemplateColumn>
+
+            <PropertyColumn Property="r => r.HotelName" Title="Property" Sortable="true" />
+
+            <TemplateColumn Title="Stay Dates" Sortable="true" SortBy="GridSort<ReservationListItem>.ByAscending(r => r.CheckInDate)">
+                <div>@context.CheckInDate.ToString("dd MMM") &rarr; @context.CheckOutDate.ToString("dd MMM yyyy")</div>
+                <div class="small text-muted">@context.Nights night(s) &middot; @context.TotalUnits unit(s)</div>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Total" Sortable="true" SortBy="GridSort<ReservationListItem>.ByAscending(r => r.TotalAmount)">
+                <span class="fw-semibold">&euro;@context.TotalAmount.ToString("N2")</span>
+                <div>
+                    <span class="badge @(context.IsPaid ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">
+                        @(context.IsPaid ? "Paid" : "Unpaid")
+                    </span>
+                </div>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Status" Sortable="true" SortBy="GridSort<ReservationListItem>.ByAscending(r => r.Status)">
+                <span class="badge @GetStatusBadgeClass(context.Status)">@context.Status</span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Actions" Class="text-end">
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => OpenDetailsModal(context.Id)">
+                    <i class="bi bi-eye me-1"></i>Manage
+                </button>
+            </TemplateColumn>
+        </QuickGrid>
+    </div>
+    <div class="card-footer bg-white">
+        <Paginator State="pagination" />
+    </div>
+</div>
+
+@if (selectedReservation is not null)
+{
+    var nights = selectedReservation.CheckOutDate.DayNumber - selectedReservation.CheckInDate.DayNumber;
+
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title mb-0">
+                            Reservation #@selectedReservation.Id
+                            <span class="badge @GetStatusBadgeClass(selectedReservation.Status) ms-2">@selectedReservation.Status</span>
+                        </h5>
+                        <small class="text-muted">Created @selectedReservation.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseDetailsModal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100 bg-light">
+                                <div class="small text-uppercase text-muted fw-semibold mb-1">Client</div>
+                                <div class="fw-semibold">@($"{selectedReservation.User.FirstName} {selectedReservation.User.LastName}".Trim())</div>
+                                <div class="small">@selectedReservation.User.Email</div>
+                                @if (!string.IsNullOrWhiteSpace(selectedReservation.User.MobilePhone))
+                                {
+                                    <div class="small text-muted">Phone: @selectedReservation.User.MobilePhone</div>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(selectedReservation.User.TaxId))
+                                {
+                                    <div class="small text-muted">NIF / Tax ID: @selectedReservation.User.TaxId</div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="border rounded p-3 h-100 bg-light">
+                                <div class="small text-uppercase text-muted fw-semibold mb-1">Property &amp; Stay</div>
+                                <div class="fw-semibold">@selectedReservation.Hotel.Name</div>
+                                <div class="small text-muted">@selectedReservation.Hotel.Location</div>
+                                <div class="small mt-1">
+                                    <strong>Check-in:</strong> @selectedReservation.CheckInDate.ToString("dd/MM/yyyy")
+                                    &middot;
+                                    <strong>Check-out:</strong> @selectedReservation.CheckOutDate.ToString("dd/MM/yyyy")
+                                    (@nights night(s))
+                                </div>
+                                <div class="small mt-1">
+                                    <strong>Payment:</strong>
+                                    @if (selectedReservation.IsPaid)
+                                    {
+                                        <span class="text-success">Paid (@selectedReservation.PaidAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm"))</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-warning-emphasis">Pending Payment</span>
+                                    }
+                                </div>
+                                @if (selectedReservation.DispatchedAt.HasValue)
+                                {
+                                    <div class="small text-success">
+                                        <strong>Documents Dispatched:</strong> @selectedReservation.DispatchedAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="mb-2">Reserved Accommodations</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Accommodation</th>
+                                    <th class="text-center">Qty</th>
+                                    <th class="text-end">Price / Night</th>
+                                    <th class="text-end">Nights</th>
+                                    <th class="text-end">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in selectedReservation.Items)
+                                {
+                                    var subtotal = item.Quantity * item.UnitPricePerNight * nights;
+                                    <tr>
+                                        <td>@item.Accommodation.Name</td>
+                                        <td class="text-center">@item.Quantity</td>
+                                        <td class="text-end">&euro;@item.UnitPricePerNight.ToString("N2")</td>
+                                        <td class="text-end">@nights</td>
+                                        <td class="text-end fw-semibold">&euro;@subtotal.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="table-light">
+                                    <td colspan="4" class="text-end fw-bold">Total Amount</td>
+                                    <td class="text-end fw-bold">&euro;@selectedReservation.TotalAmount.ToString("N2")</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="modal-footer d-flex justify-content-between flex-wrap gap-2">
+                    <div class="d-flex gap-2 flex-wrap">
+                        @if (!selectedReservation.IsPaid && selectedReservation.Status != ReservationStatus.Rejected)
+                        {
+                            <button class="btn btn-outline-success btn-sm" disabled="@isProcessing"
+                                    @onclick="() => MarkPaidAsync(selectedReservation.Id)">
+                                <i class="bi bi-credit-card me-1"></i>Mark as Paid
+                            </button>
+                        }
+
+                        @if (selectedReservation.Status == ReservationStatus.Pending)
+                        {
+                            <button class="btn btn-success btn-sm" disabled="@isProcessing"
+                                    @onclick="() => ConfirmReservationAsync(selectedReservation.Id)">
+                                <i class="bi bi-check-lg me-1"></i>Confirm
+                            </button>
+                            <button class="btn btn-danger btn-sm" disabled="@isProcessing"
+                                    @onclick="() => RejectReservationAsync(selectedReservation.Id)">
+                                <i class="bi bi-x-lg me-1"></i>Reject
+                            </button>
+                        }
+                        else if (selectedReservation.Status == ReservationStatus.Confirmed)
+                        {
+                            <button class="btn btn-primary btn-sm"
+                                    disabled="@(isProcessing || !selectedReservation.IsPaid)"
+                                    title="@(selectedReservation.IsPaid ? "Dispatch booking confirmation documents" : "Reservation must be paid before dispatching documents")"
+                                    @onclick="() => DispatchReservationAsync(selectedReservation.Id)">
+                                <i class="bi bi-send me-1"></i>Dispatch Documents
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" disabled="@isProcessing"
+                                    @onclick="() => RejectReservationAsync(selectedReservation.Id)">
+                                <i class="bi bi-x-lg me-1"></i>Reject
+                            </button>
+                        }
+                    </div>
+
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseDetailsModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ReservationListItem> reservations = [];
+    private List<HotelOption> hotelOptions = [];
+    private PaginationState pagination = new() { ItemsPerPage = 10 };
+
+    private string searchTerm = string.Empty;
+    private string statusFilter = string.Empty;
+    private int hotelFilterId;
+
+    private Reservation? selectedReservation;
+    private bool isProcessing;
+    private string? statusMessage;
+    private bool statusIsError;
+
+    private IQueryable<ReservationListItem> FilteredReservations => reservations
+        .Where(r =>
+            (string.IsNullOrWhiteSpace(searchTerm) ||
+             r.Id.ToString().Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             r.ClientName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             r.ClientEmail.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+             r.HotelName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(statusFilter) || r.Status == statusFilter) &&
+            (hotelFilterId == 0 || r.HotelId == hotelFilterId))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadReservationsAsync();
+
+    private async Task LoadReservationsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        hotelOptions = await db.Hotels
+            .AsNoTracking()
+            .OrderBy(h => h.Name)
+            .Select(h => new HotelOption(h.Id, h.Name))
+            .ToListAsync();
+
+        reservations = await db.Reservations
+            .AsNoTracking()
+            .OrderByDescending(r => r.CreatedAt)
+            .Select(r => new ReservationListItem
+            {
+                Id = r.Id,
+                CreatedAt = r.CreatedAt,
+                CheckInDate = r.CheckInDate,
+                CheckOutDate = r.CheckOutDate,
+                Status = r.Status,
+                IsPaid = r.IsPaid,
+                TotalAmount = r.TotalAmount,
+                HotelId = r.HotelId,
+                HotelName = r.Hotel.Name,
+                ClientEmail = r.User.Email ?? string.Empty,
+                ClientName = ((r.User.FirstName ?? "") + " " + (r.User.LastName ?? "")).Trim(),
+                TotalUnits = r.Items.Sum(i => i.Quantity)
+            })
+            .ToListAsync();
+    }
+
+    private async Task OpenDetailsModal(int reservationId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        selectedReservation = await db.Reservations
+            .AsNoTracking()
+            .Include(r => r.User)
+            .Include(r => r.Hotel)
+            .Include(r => r.Items)
+                .ThenInclude(i => i.Accommodation)
+            .FirstOrDefaultAsync(r => r.Id == reservationId);
+    }
+
+    private void CloseDetailsModal() => selectedReservation = null;
+
+    private async Task MarkPaidAsync(int reservationId)
+    {
+        isProcessing = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var reservation = await db.Reservations.FirstOrDefaultAsync(r => r.Id == reservationId);
+            if (reservation is null || reservation.Status == ReservationStatus.Rejected) return;
+
+            reservation.IsPaid = true;
+            reservation.PaidAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+
+            statusMessage = $"Reservation #{reservationId} marked as paid.";
+            statusIsError = false;
+            await LoadReservationsAsync();
+            await OpenDetailsModal(reservationId);
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task ConfirmReservationAsync(int reservationId)
+    {
+        isProcessing = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var reservation = await db.Reservations.FirstOrDefaultAsync(r => r.Id == reservationId);
+            if (reservation is null || reservation.Status != ReservationStatus.Pending) return;
+
+            reservation.Status = ReservationStatus.Confirmed;
+            await db.SaveChangesAsync();
+
+            statusMessage = $"Reservation #{reservationId} confirmed.";
+            statusIsError = false;
+            await LoadReservationsAsync();
+            await OpenDetailsModal(reservationId);
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task DispatchReservationAsync(int reservationId)
+    {
+        isProcessing = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var reservation = await db.Reservations.FirstOrDefaultAsync(r => r.Id == reservationId);
+            if (reservation is null || reservation.Status != ReservationStatus.Confirmed) return;
+
+            if (!reservation.IsPaid)
+            {
+                statusMessage = $"Reservation #{reservationId} must be paid before dispatching documents.";
+                statusIsError = true;
+                return;
+            }
+
+            reservation.Status = ReservationStatus.Dispatched;
+            reservation.DispatchedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+
+            statusMessage = $"Booking documents dispatched for reservation #{reservationId}.";
+            statusIsError = false;
+            await LoadReservationsAsync();
+            await OpenDetailsModal(reservationId);
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task RejectReservationAsync(int reservationId)
+    {
+        isProcessing = true;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var reservation = await db.Reservations
+                .Include(r => r.Items)
+                    .ThenInclude(i => i.Accommodation)
+                .FirstOrDefaultAsync(r => r.Id == reservationId);
+
+            if (reservation is null ||
+                reservation.Status == ReservationStatus.Rejected ||
+                reservation.Status == ReservationStatus.Dispatched)
+            {
+                return;
+            }
+
+            reservation.Status = ReservationStatus.Rejected;
+
+            // Restore reserved units back to available stock when rejected
+            foreach (var item in reservation.Items)
+            {
+                item.Accommodation.AvailableUnits += item.Quantity;
+            }
+
+            await db.SaveChangesAsync();
+
+            statusMessage = $"Reservation #{reservationId} rejected and units returned to stock.";
+            statusIsError = false;
+            await LoadReservationsAsync();
+            await OpenDetailsModal(reservationId);
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private static string GetStatusBadgeClass(string status) => status switch
+    {
+        ReservationStatus.Pending => "bg-warning text-dark",
+        ReservationStatus.Confirmed => "bg-primary",
+        ReservationStatus.Dispatched => "bg-success",
+        ReservationStatus.Rejected => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private sealed record HotelOption(int Id, string Name);
+
+    private sealed class ReservationListItem
+    {
+        public int Id { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateOnly CheckInDate { get; set; }
+        public DateOnly CheckOutDate { get; set; }
+        public int Nights => CheckOutDate.DayNumber - CheckInDate.DayNumber;
+        public string Status { get; set; } = string.Empty;
+        public bool IsPaid { get; set; }
+        public decimal TotalAmount { get; set; }
+        public int HotelId { get; set; }
+        public string HotelName { get; set; } = string.Empty;
+        public string ClientEmail { get; set; } = string.Empty;
+        public string ClientName { get; set; } = string.Empty;
+        public int TotalUnits { get; set; }
+    }
+}

@@ -1,0 +1,378 @@
+﻿@page "/categories"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = Roles.Staff)]
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+
+<PageTitle>Categories - MyHotels Backoffice</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="h3 mb-1">Categories</h1>
+        <p class="text-muted small mb-0">Manage room and apartment categories shown in the category slider.</p>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenCreateModal">
+        <i class="bi bi-plus-lg me-1"></i>New Category
+    </button>
+</div>
+
+@if (!string.IsNullOrEmpty(statusMessage))
+{
+    <div class="alert @(statusIsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-5">
+                <input type="search" class="form-control" placeholder="Search categories..."
+                       @bind="searchTerm" @bind:event="oninput" />
+            </div>
+            <div class="col-md-7 text-md-end text-muted small">
+                Showing @FilteredCategories.Count() of @categories.Count categories
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+        <QuickGrid Items="FilteredCategories" Pagination="pagination" Class="table table-hover align-middle mb-0">
+            <TemplateColumn Title="Image">
+                @{
+                    var src = ImageHelper.ToDataUrl(context.Image, context.ImageFileName);
+                }
+                @if (src is not null)
+                {
+                    <img src="@src" alt="@context.Name" class="rounded object-fit-cover" style="width: 56px; height: 40px;" />
+                }
+                else
+                {
+                    <div class="bg-light border rounded d-flex align-items-center justify-content-center text-muted"
+                         style="width: 56px; height: 40px;">
+                        <i class="bi bi-tag"></i>
+                    </div>
+                }
+            </TemplateColumn>
+
+            <PropertyColumn Property="c => c.DisplayOrder" Title="Order" Sortable="true" />
+            <PropertyColumn Property="c => c.Name" Title="Name" Sortable="true" />
+
+            <TemplateColumn Title="Accommodations">
+                <span class="badge bg-secondary-subtle text-secondary-emphasis">@context.AccommodationCount</span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Status" Sortable="true" SortBy="GridSort<CategoryListItem>.ByAscending(c => c.IsActive)">
+                <span class="badge @(context.IsActive ? "bg-success" : "bg-secondary")">
+                    @(context.IsActive ? "Active" : "Inactive")
+                </span>
+            </TemplateColumn>
+
+            <TemplateColumn Title="Actions" Class="text-end">
+                <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => OpenEditModal(context.Id)">
+                    <i class="bi bi-pencil"></i> Edit
+                </button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => deleteCandidate = context">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </TemplateColumn>
+        </QuickGrid>
+    </div>
+    <div class="card-footer bg-white">
+        <Paginator State="pagination" />
+    </div>
+</div>
+
+@if (showFormModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(editingCategory.Id == 0 ? "Add Category" : $"Edit {editingCategory.Name}")</h5>
+                    <button type="button" class="btn-close" @onclick="CloseFormModal"></button>
+                </div>
+
+                <EditForm Model="editingCategory" OnValidSubmit="SaveCategoryAsync">
+                    <DataAnnotationsValidator />
+
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(modalError))
+                        {
+                            <div class="alert alert-danger py-2 small">@modalError</div>
+                        }
+
+                        <div class="mb-3">
+                            <label class="form-label">Category Name</label>
+                            <InputText @bind-Value="editingCategory.Name" class="form-control" />
+                            <ValidationMessage For="() => editingCategory.Name" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Display Order</label>
+                            <InputNumber @bind-Value="editingCategory.DisplayOrder" class="form-control" min="0" max="1000" />
+                            <ValidationMessage For="() => editingCategory.DisplayOrder" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Category Image (max 2 MB)</label>
+                            <InputFile OnChange="HandleImageUploadAsync" accept=".jpg,.jpeg,.png,.webp" class="form-control" />
+                            @if (!string.IsNullOrEmpty(imageError))
+                            {
+                                <div class="text-danger small mt-1">@imageError</div>
+                            }
+                            @{
+                                var preview = ImageHelper.ToDataUrl(editingCategory.Image, editingCategory.ImageFileName);
+                            }
+                            @if (preview is not null)
+                            {
+                                <div class="d-flex align-items-center gap-2 mt-2">
+                                    <img src="@preview" alt="Preview" class="rounded border object-fit-cover" style="width: 72px; height: 48px;" />
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ClearImage">Remove</button>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="form-check form-switch">
+                            <InputCheckbox id="catActive" @bind-Value="editingCategory.IsActive" class="form-check-input" />
+                            <label for="catActive" class="form-check-label">Active (visible in storefront)</label>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CloseFormModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                            @(isSaving ? "Saving..." : "Save")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (deleteCandidate is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Delete Category</h5>
+                    <button type="button" class="btn-close" @onclick="() => deleteCandidate = null"></button>
+                </div>
+                <div class="modal-body">
+                    @if (deleteCandidate.AccommodationCount > 0)
+                    {
+                        <div class="alert alert-warning mb-0">
+                            <strong>@deleteCandidate.Name</strong> cannot be deleted because
+                            <strong>@deleteCandidate.AccommodationCount</strong> accommodation(s) are assigned to it.
+                            Reassign them or mark this category inactive instead.
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="mb-0">
+                            Are you sure you want to permanently delete <strong>@deleteCandidate.Name</strong>?
+                        </p>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => deleteCandidate = null">Close</button>
+                    @if (deleteCandidate.AccommodationCount == 0)
+                    {
+                        <button type="button" class="btn btn-danger" @onclick="ConfirmDeleteAsync">Delete</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<CategoryListItem> categories = [];
+    private PaginationState pagination = new() { ItemsPerPage = 10 };
+    private string searchTerm = string.Empty;
+
+    private bool showFormModal;
+    private bool isSaving;
+    private Category editingCategory = new();
+    private string? modalError;
+    private string? imageError;
+
+    private CategoryListItem? deleteCandidate;
+    private string? statusMessage;
+    private bool statusIsError;
+
+    private IQueryable<CategoryListItem> FilteredCategories => categories
+        .Where(c => string.IsNullOrWhiteSpace(searchTerm) ||
+                    c.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+        .AsQueryable();
+
+    protected override async Task OnInitializedAsync() => await LoadCategoriesAsync();
+
+    private async Task LoadCategoriesAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        categories = await db.Categories
+            .AsNoTracking()
+            .OrderBy(c => c.DisplayOrder)
+            .ThenBy(c => c.Name)
+            .Select(c => new CategoryListItem
+            {
+                Id = c.Id,
+                Name = c.Name,
+                DisplayOrder = c.DisplayOrder,
+                ImageFileName = c.ImageFileName,
+                Image = c.Image,
+                IsActive = c.IsActive,
+                AccommodationCount = c.Accommodations.Count
+            })
+            .ToListAsync();
+    }
+
+    private void OpenCreateModal()
+    {
+        var nextOrder = categories.Count > 0 ? categories.Max(c => c.DisplayOrder) + 1 : 1;
+        editingCategory = new Category { DisplayOrder = nextOrder, IsActive = true };
+        modalError = null;
+        imageError = null;
+        showFormModal = true;
+    }
+
+    private async Task OpenEditModal(int id)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var entity = await db.Categories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id);
+        if (entity is null) return;
+
+        editingCategory = entity;
+        modalError = null;
+        imageError = null;
+        showFormModal = true;
+    }
+
+    private void CloseFormModal()
+    {
+        showFormModal = false;
+        modalError = null;
+        imageError = null;
+    }
+
+    private async Task HandleImageUploadAsync(InputFileChangeEventArgs e)
+    {
+        var (bytes, fileName, error) = await ImageHelper.ReadImageAsync(e.File);
+        if (error is not null)
+        {
+            imageError = error;
+            return;
+        }
+
+        imageError = null;
+        editingCategory.Image = bytes;
+        editingCategory.ImageFileName = fileName;
+    }
+
+    private void ClearImage()
+    {
+        editingCategory.Image = null;
+        editingCategory.ImageFileName = null;
+        imageError = null;
+    }
+
+    private async Task SaveCategoryAsync()
+    {
+        isSaving = true;
+        modalError = null;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var trimmedName = editingCategory.Name.Trim();
+
+            var duplicateExists = await db.Categories
+                .AnyAsync(c => c.Name == trimmedName && c.Id != editingCategory.Id);
+
+            if (duplicateExists)
+            {
+                modalError = $"A category named '{trimmedName}' already exists.";
+                return;
+            }
+
+            if (editingCategory.Id == 0)
+            {
+                editingCategory.Name = trimmedName;
+                db.Categories.Add(editingCategory);
+                statusMessage = $"Category '{trimmedName}' created.";
+            }
+            else
+            {
+                var existing = await db.Categories.FirstOrDefaultAsync(c => c.Id == editingCategory.Id);
+                if (existing is null)
+                {
+                    modalError = "Category no longer exists.";
+                    return;
+                }
+
+                existing.Name = trimmedName;
+                existing.DisplayOrder = editingCategory.DisplayOrder;
+                existing.ImageFileName = editingCategory.ImageFileName;
+                existing.Image = editingCategory.Image;
+                existing.IsActive = editingCategory.IsActive;
+                statusMessage = $"Category '{trimmedName}' updated.";
+            }
+
+            await db.SaveChangesAsync();
+            statusIsError = false;
+            showFormModal = false;
+            await LoadCategoriesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            modalError = "Could not save category. Please verify all fields and try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (deleteCandidate is null) return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var hasAccommodations = await db.Accommodations.AnyAsync(a => a.CategoryId == deleteCandidate.Id);
+        if (hasAccommodations)
+        {
+            statusMessage = $"Cannot delete '{deleteCandidate.Name}' because accommodations are still assigned to it.";
+            statusIsError = true;
+            deleteCandidate = null;
+            return;
+        }
+
+        var entity = await db.Categories.FirstOrDefaultAsync(c => c.Id == deleteCandidate.Id);
+        if (entity is not null)
+        {
+            db.Categories.Remove(entity);
+            await db.SaveChangesAsync();
+            statusMessage = $"Category '{deleteCandidate.Name}' deleted.";
+            statusIsError = false;
+        }
+
+        deleteCandidate = null;
+        await LoadCategoriesAsync();
+    }
+
+    private sealed class CategoryListItem
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public int DisplayOrder { get; set; }
+        public string? ImageFileName { get; set; }
+        public byte[]? Image { get; set; }
+        public bool IsActive { get; set; }
+        public int AccommodationCount { get; set; }
+    }
+}
