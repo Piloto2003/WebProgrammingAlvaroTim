@@ -1,0 +1,17 @@
+@inject IJSRuntime JS
+<section class="rail" aria-label="@Title">
+    <div class="row">
+        <h2>@Title</h2>
+        <div class="arrows">
+            <button aria-label="@($"Previous {Title}")" @onclick="() => Move(-1)">←</button>
+            <button aria-label="@($"Next {Title}")" @onclick="() => Move(1)">→</button>
+        </div>
+    </div>
+    <div class="track" tabindex="0" @ref="track">@ChildContent</div>
+</section>
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private ElementReference track;
+    private async Task Move(int direction) => await JS.InvokeVoidAsync("myHotelsRail.move", track, direction);
+}

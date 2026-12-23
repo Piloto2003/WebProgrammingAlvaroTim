@@ -1,0 +1,19 @@
+@if (source is not null)
+{
+    <img class="photo" src="@source" alt="" loading="lazy" />
+}
+else
+{
+    <span class="photo landscape" aria-hidden="true"></span>
+}
+@code {
+    [Parameter] public byte[]? Data { get; set; }
+    private byte[]? previous;
+    private string? source;
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(previous, Data)) return;
+        previous = Data;
+        source = Photo(Data);
+    }
+}

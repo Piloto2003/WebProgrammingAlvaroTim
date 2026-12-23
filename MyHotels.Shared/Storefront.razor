@@ -1,0 +1,10 @@
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(Storefront).Assembly">
+        <Found Context="route">
+            <AuthorizeRouteView RouteData="@route" DefaultLayout="@typeof(StoreLayout)">
+                <NotAuthorized><p class="notice">Please sign in with an active client account.</p></NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        <NotFound><a href="/">Return to MyHotels</a></NotFound>
+    </Router>
+</CascadingAuthenticationState>

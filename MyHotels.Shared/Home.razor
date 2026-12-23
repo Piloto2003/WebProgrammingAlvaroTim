@@ -1,4 +1,136 @@
-<main class="welcome">
-    <h1>MyHotels</h1>
-    <p>Hotel and apartment reservations</p>
+@page "/"
+@implements IDisposable
+@inject CatalogClient Catalog
+@inject CartService Cart
+
+<main>
+    <div class="intro">
+        <div><small>MYHOTELS COLLECTION</small><h1>Find your next stay</h1></div>
+        @if (hotel is not null || category is not null)
+        {
+            <button class="plain" disabled="@busy" @onclick="() => SelectHotel(null)">Clear filters</button>
+        }
+    </div>
+    @if (error is not null)
+    {
+        <div class="notice" role="alert">@error <button class="plain" @onclick="Reload" disabled="@busy">Try again</button></div>
+    }
+    @if (hotels.Length > 0)
+    {
+        <Rail Title="Hotels & aparthotels">
+            @foreach (var h in hotels)
+            {
+                <button @key="h.Id" class="hotel @(hotel == h.Id ? "selected" : "")"
+                        aria-pressed="@(hotel == h.Id)" disabled="@busy" @onclick="() => SelectHotel(h.Id)">
+                    <StayImage Data="h.Image" />
+                    <span class="caption"><strong>@h.Name</strong><span>@h.Location · @Stars(h.StarRating)</span></span>
+                </button>
+            }
+        </Rail>
+        <Rail Title="Room categories">
+            <button class="chip @(category is null ? "chosen" : "")" disabled="@busy" @onclick="() => SelectCategory(null)">All rooms</button>
+            @foreach (var c in categories)
+            {
+                <button @key="c.Id" class="chip @(category == c.Id ? "chosen" : "")"
+                        aria-pressed="@(category == c.Id)" disabled="@busy" @onclick="() => SelectCategory(c.Id)">
+                    @if (c.Image is { Length: > 0 }) { <StayImage Data="c.Image" /> }
+                    @c.Name
+                </button>
+            }
+        </Rail>
+        <section>
+            <h2>@(hotel is int id ? HotelName(id) : "All stays")</h2>
+            <div class="grid">
+                @foreach (var room in rooms)
+                {
+                    <article @key="room.Id">
+                        <div class="cover">
+                            <StayImage Data="room.Image" />
+                            @if (room.IsPromotion) { <small class="badge">Special offer</small> }
+                        </div>
+                        <div class="info">
+                            <small>@HotelName(room.HotelId)</small>
+                            <h3>@room.Name</h3>
+                            <p>Up to @room.MaxGuests guests · @room.AvailableUnits available</p>
+                            @if (!string.IsNullOrWhiteSpace(room.Description))
+                            {
+                                <details><summary>Room details</summary><p>@room.Description</p></details>
+                            }
+                            <div class="row price"><span><strong>@Euros(room.PricePerNight)</strong> / night</span>
+                                <button class="primary" @onclick="() => Add(room)">Add to basket</button></div>
+                        </div>
+                    </article>
+                }
+            </div>
+            @if (!busy && rooms.Count == 0 && error is null) { <p>No rooms match these filters.</p> }
+            @if (more) { <button class="chip load" disabled="@busy" @onclick="LoadMore">Load more rooms</button> }
+        </section>
+    }
+    else if (!busy && error is null)
+    {
+        <p class="notice">No active hotels yet. <button class="plain" @onclick="Reload">Refresh</button></p>
+    }
+    @if (busy) { <p role="status">Loading stays…</p> }
+    @if (featured is { } pick)
+    {
+        <aside class="feature">
+            <StayImage Data="pick.Image" />
+            <div><small>FEATURED STAY · @HotelName(pick.HotelId)</small><h2>@pick.Name</h2>
+                <p>@Euros(pick.PricePerNight) / night</p>
+                <button class="primary" @onclick="() => Add(pick)">Add to basket</button>
+            </div>
+        </aside>
+    }
+    @if (message is not null)
+    {
+        <div class="toast" role="status">@message <button aria-label="Dismiss" @onclick="Dismiss">×</button></div>
+    }
 </main>
+
+@code {
+    private readonly CancellationTokenSource lifetime = new();
+    private HotelDto[] hotels = [];
+    private CategoryDto[] categories = [];
+    private List<AccommodationDto> rooms = [];
+    private AccommodationDto? featured;
+    private int? hotel, category;
+    private int page;
+    private bool busy, more;
+    private string? message, error;
+    private string HotelName(int id) => hotels.FirstOrDefault(x => x.Id == id)?.Name ?? "MyHotels";
+    private static string Stars(int count) => new string('★', Math.Clamp(count, 0, 5));
+    private void Dismiss() => message = null;
+    private void Add(AccommodationDto room) => message = Cart.Add(room) ?? $"{room.Name} added to your basket.";
+    protected override Task OnInitializedAsync() => Reload();
+    private Task Reload() => Load(null, null, 1, true);
+    private Task SelectHotel(int? id) => Load(id == hotel ? null : id, null, 1);
+    private Task SelectCategory(int? id) => Load(hotel, id, 1);
+    private Task LoadMore() => Load(hotel, category, page + 1);
+
+    private async Task Load(int? nextHotel, int? nextCategory, int nextPage, bool reset = false)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        var ct = lifetime.Token;
+        try
+        {
+            var nextHotels = reset ? await Catalog.Hotels(ct) : hotels;
+            var nextCategories = reset || nextHotel != hotel ? await Catalog.Categories(nextHotel, ct) : categories;
+            var batch = await Catalog.Rooms(nextHotel, nextCategory, nextPage, ct);
+            hotels = nextHotels;
+            categories = nextCategories;
+            hotel = nextHotel;
+            category = nextCategory;
+            page = nextPage;
+            if (page == 1) rooms.Clear();
+            rooms.AddRange(batch.DistinctBy(x => x.Id).Where(x => !rooms.Any(r => r.Id == x.Id)));
+            more = batch.Length == 12;
+            if (reset) featured = await Catalog.Featured(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}
