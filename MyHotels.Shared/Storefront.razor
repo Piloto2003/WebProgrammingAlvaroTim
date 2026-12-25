@@ -8,3 +8,22 @@
         <NotFound><a href="/">Return to MyHotels</a></NotFound>
     </Router>
 </CascadingAuthenticationState>
+
+@if (ShowChecks)
+{
+    <ConnectionCheck />
+}
+
+@code {
+    private static bool ShowChecks
+    {
+        get
+        {
+#if DEBUG
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
+}

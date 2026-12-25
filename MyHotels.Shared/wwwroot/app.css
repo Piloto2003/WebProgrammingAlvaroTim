@@ -80,3 +80,41 @@ h2{font-size:1.32rem}.intro{margin:22px 0 18px}.rail{margin-bottom:12px}
 .panel label{flex:1 0 100%}.line strong{flex-basis:100%}.panel,.basket{padding:14px}
 }
 @media(max-width:360px){.mark{display:none}.bar button{padding:7px}.info{padding:13px}}
+
+/* Shared checkout and narrow WebView layouts */
+.basket-link{font-weight:600;text-decoration:none;white-space:nowrap}
+.checkout-grid{display:grid;grid-template-columns:1.45fr 1fr;align-items:start;gap:22px}
+.summary{min-width:0;background:white;border:1px solid var(--edge);border-radius:20px;padding:clamp(16px,2.4vw,30px);display:grid;gap:16px;overflow-wrap:anywhere}
+.summary p{color:#48656a;font-size:.95rem}
+.booking-line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:15px;align-items:center;padding:18px 0;border-bottom:1px solid var(--edge)}
+.checkout .row{flex-wrap:wrap}
+.booking-line b{text-align:right}
+.checkout .qty button,.arrows button{height:44px;width:44px}
+.checkout .qty button:disabled{opacity:.42}
+.payment{background:#edf5f1}
+.payment .row{border-top:1px solid #c9dbd1;padding-top:16px}
+.payment .row strong{font:600 1.65rem Georgia,serif}
+.dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+.dates label{display:grid;gap:6px;min-width:0}
+.dates input{background:#fff;min-height:46px;font-size:16px}
+.confirm{display:flex;align-items:flex-start;gap:12px;font-size:.95rem;cursor:pointer}
+.confirm input{margin:2px 0;flex:0 0 21px;width:21px;height:21px;accent-color:var(--sea)}
+.pay{min-height:50px;font-size:1rem}
+.pay:disabled{background:#496762}
+.receipt{max-width:680px;border-top:5px solid var(--sea)}
+.back{color:var(--sea);font-weight:600;text-underline-offset:4px}
+.feature .plain{color:white;min-height:44px}
+.feature div{width:min(80%,680px)}
+.track{overscroll-behavior-x:contain;scroll-padding-inline:4px}
+@media(max-width:920px){.checkout-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+  .booking-line{grid-template-columns:1fr auto;gap:10px}
+  .booking-line>div:first-child{grid-column:1/-1}
+  .feature div{width:100%;padding:20px;background:#082f3361}
+  .rail h2{font-size:1.15rem}.arrows{gap:4px}
+  .barinner{flex-wrap:wrap;padding:9px 0}.bar nav{margin-left:auto}
+  .primary,.chip,.plain{min-height:44px}
+  .toast{overflow-wrap:anywhere}
+  .intro h1{font-size:2rem}
+}
+@media(max-width:380px){.dates{grid-template-columns:minmax(0,1fr)}.bar button,.bar a.basket-link{padding:10px 8px;font-size:.83rem}}

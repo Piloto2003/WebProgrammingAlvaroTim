@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../MyHotels.API/MyHotels.API.csproj" />
+    <ProjectReference Include="../../MyHotels.Shared/MyHotels.Shared.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.34"/>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.34"/>
+    <PackageReference Include="bunit" Version="1.40.0" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,67 @@
+@inject HttpClient Http
+@inject AuthClient Auth
+@inject BookingClient Bookings
+@inject JwtAuthStateProvider Session
+@implements IDisposable
+
+<details class="wrap" style="padding:12px 0 32px">
+    <summary>Connection check · Debug</summary>
+    <p>@Target · @Http.BaseAddress?.Host</p>
+    <p>Checks are read-only. Sign in first to include account and history.</p>
+    <button class="primary" disabled="@busy" @onclick="RunChecks">@(busy ? "Checking…" : "Run checks")</button>
+    <div role="status">
+        @if (results is not null)
+        {
+            <p><strong>@results.Count(x => x.Passed) of @results.Count passed</strong> · @time UTC</p>
+            @foreach (var item in results)
+            {
+                <p>@(item.Passed ? "PASS" : "FAIL") · @item.Name · @item.Detail</p>
+            }
+            <p>@account</p>
+        }
+    </div>
+</details>
+
+@code {
+    private bool busy;
+    private readonly CancellationTokenSource lifetime = new();
+    private List<ProbeResult>? results;
+    private string? account, time;
+    private string Target => TunnelChecks.TryRoot(Http.BaseAddress?.ToString() ?? "", out _)
+        ? "Dev Tunnel" : "Direct API (not a Dev Tunnel)";
+
+    private async Task RunChecks()
+    {
+        if (busy) return;
+        busy = true;
+        results = null;
+        var ct = lifetime.Token;
+        try
+        {
+            var rows = await TunnelChecks.Run(Http, ct);
+            account = "Account checks skipped. Sign in and run again.";
+            if (Session.AccessToken is not null && rows.Count == 8)
+            {
+                account = "Signed-in session checked.";
+                try
+                {
+                    var me = await Auth.Me(ct);
+                    rows.Add(new("Client session", me.Status == "Active", "GET /api/auth/me"));
+                    await Bookings.Mine(ct);
+                    rows.Add(new("My reservations", true, "GET /api/reservations/mine"));
+                }
+                catch (ApiException ex)
+                {
+                    rows.Add(new("Client access", false, ex.Message));
+                    account = "Check your session and run again.";
+                }
+            }
+            results = rows;
+            time = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { busy = false; }
+    }
+
+    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); }
+}
