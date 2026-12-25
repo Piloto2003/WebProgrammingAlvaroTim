@@ -24,6 +24,9 @@ public sealed class ApiClient(HttpClient http)
         try
         {
             using var response = await http.SendAsync(request, ct);
+            if ((int)response.StatusCode is >= 300 and < 400 ||
+                response.Content.Headers.ContentType?.MediaType == "text/html")
+                throw new ApiException("The server returned a web page. Check the API URL and Dev Tunnel access.");
             if (!response.IsSuccessStatusCode)
             {
                 string message = response.StatusCode switch
@@ -33,7 +36,7 @@ public sealed class ApiClient(HttpClient http)
                     HttpStatusCode.NotFound => "No matching stay was found.",
                     _ => $"API request failed ({(int)response.StatusCode})."
                 };
-                if (response.Content.Headers.ContentType?.MediaType == "application/problem+json"
+                if (response.StatusCode != HttpStatusCode.Unauthorized && response.Content.Headers.ContentType?.MediaType == "application/problem+json"
                     && (int)response.StatusCode < 500)
                 {
                     var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);

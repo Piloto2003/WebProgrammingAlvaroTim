@@ -1,0 +1,115 @@
+MyHotels   |   Developer B   |   25 December 2026 (Europe/Madrid)
+Baseline 670162b with Day 5 v2 and the Day 6 patch
+.NET 8 / Linux / SQLite fixtures / synthetic data
+Local verification only. Dev Tunnel, SQL Server and native MAUI remain pending.
+
+1. FlowQA
+Five consecutive runs with 63 checks each. Output of the last run follows.
+
+PASS 1 client role
+PASS 2 anonymous checkout denied
+PASS 3 catalog top-level data
+PASS 4 cart caps at 100 even when capacity is higher
+PASS 5 cart refuses mixed hotel
+PASS 6 registered pending
+PASS 7 pending login denied
+PASS 8 authenticated client
+PASS 9 empty cart HTTP 400
+PASS 10 no consent HTTP 400
+PASS 11 zero nights HTTP 400
+PASS 12 past arrival HTTP 400
+PASS 13 zero quantity HTTP 400
+PASS 14 101 units HTTP 400
+PASS 15 duplicate lines HTTP 400
+PASS 16 two hotels HTTP 400
+PASS 17 price changed HTTP 409
+PASS 18 too many units HTTP 409
+PASS 19 amount exceeds decimal(10,2) HTTP 400
+PASS 20 no partial writes
+PASS 21 3 x 125 x 2 paid and pending
+PASS 22 persisted reservation and items
+PASS 23 overlap rejected HTTP 409
+PASS 24 multi-line rollback HTTP 409
+PASS 25 adjacent dates accepted
+PASS 26 rejection does not raise physical capacity
+PASS 27 released nights and multi-line total
+PASS 28 no duplicate capacity after rejection HTTP 409
+PASS 29 100 units accepted
+PASS 30 max amount accepted
+PASS 31 min amount accepted
+PASS 32 correct purchase history
+PASS 33 registered pending
+PASS 34 pending login denied
+PASS 35 authenticated client
+PASS 36 client isolation
+PASS 37 in-process GET health HTTP 200
+PASS 38 in-process GET api/hotels HTTP 200
+PASS 39 in-process GET api/categories HTTP 200
+PASS 40 in-process GET api/accommodations?pageSize=1 HTTP 200
+PASS 41 in-process GET api/accommodations/featured HTTP 200
+PASS 42 in-process GET api/accommodations?page=0 HTTP 400
+PASS 43 in-process GET api/auth/me HTTP 401
+PASS 44 in-process GET api/reservations/mine HTTP 401
+PASS 45 eight anonymous probes completed
+PASS 46 Swagger URL normalized
+PASS 47 reject malformed or non-tunnel URL
+PASS 48 reject malformed or non-tunnel URL
+PASS 49 reject malformed or non-tunnel URL
+PASS 50 reject malformed or non-tunnel URL
+PASS 51 reject malformed or non-tunnel URL
+PASS 52 two hotels rendered
+PASS 53 hotel filter
+PASS 54 anonymous cart
+PASS 55 anonymous checkout requires sign-in
+PASS 56 payment disabled until consent
+PASS 57 quantity change resets consent
+PASS 58 checkout shows 3 x 125 x 2
+PASS 59 receipt rendered after API success
+PASS 60 basket cleared
+PASS 61 checkout persisted for the correct account
+PASS 62 signed-in panel probes
+PASS 63 sign-out hides receipt
+Passed 63 checks
+
+2. CheckoutChecks
+
+PASS: 5 fixed and 10,000 randomized peak occupancy checks.
+PASS: checkout bounds, entity annotations, dates, room capacity, single hotel and cart totals.
+
+3. Console over local HTTPS
+
+MyHotels | Console | 2026-12-24 23:11:46Z
+Direct localhost test
+Anonymous API checks only. Web and device checks are separate.
+PASS  GET /health  HTTP 200
+PASS  GET /api/hotels  HTTP 200
+PASS  GET /api/categories  HTTP 200
+PASS  GET /api/accommodations?pageSize=1  HTTP 200
+PASS  GET /api/accommodations/featured  HTTP 200
+PASS  GET /api/accommodations?page=0  HTTP 400
+PASS  GET /api/auth/me  HTTP 401
+PASS  GET /api/reservations/mine  HTTP 401
+
+4. Web in Chromium
+The test API used a disposable SQLite database with the SQL Server lock omitted.
+Window dimensions are in CSS pixels. Overflow is the document width minus the viewport width.
+The desktop and narrow test cases use the same Web host.
+
+Swagger contract ok
+Home 1366 768 overflow 0
+Home 360 780 overflow 0
+Slider both directions passed
+Debug expanded 320 680 overflow 0
+Sign-in and cart 320 680 overflow 0
+Checkout 360 780 overflow 0
+Checkout 780 360 overflow 0
+Checkout 1366 768 overflow 0
+Receipt 360 780 overflow 0
+Receipt, status and history passed
+Diagnostics 950 860 overflow 0
+PASS Chromium
+
+5. Configuration
+A sample URL was embedded in a Debug test build without making a network request.
+The Release build used the default local URL. After --reset, the next Debug
+build also used the default local URL. All three assertions passed.

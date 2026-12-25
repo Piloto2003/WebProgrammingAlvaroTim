@@ -15,7 +15,7 @@
                     <button class="plain" @onclick="ToggleLogin" aria-expanded="@login">Sign in</button>
                 </NotAuthorized>
             </AuthorizeView>
-            <button class="primary" @onclick="ToggleCart" aria-expanded="@basket">Basket · @Cart.Count</button>
+            <a class="primary basket-link" href="carrinho" @onclick="CloseLogin">Basket · @Cart.Count</a>
         </nav>
     </div>
 </header>
@@ -29,43 +29,18 @@
             @if (error is not null) { <span role="alert">@error</span> }
         </form>
     }
-    @if (basket)
-    {
-        <section class="basket">
-            <div class="row"><h2>Your basket</h2><button class="plain" @onclick="ToggleCart">Close</button></div>
-            @if (Cart.Count == 0) { <p>Your basket is empty.</p> }
-            @foreach (var line in Cart.Items)
-            {
-                <div class="row line" @key="line.Room.Id">
-                    <strong>@line.Room.Name</strong>
-                    <div class="qty">
-                        <button aria-label="Remove one" @onclick="() => Cart.Decrease(line.Room.Id)">−</button>
-                        @line.Quantity
-                        <button aria-label="Add one" disabled="@(line.Quantity >= line.Room.AvailableUnits)" @onclick="() => Increase(line.Room)">+</button>
-                    </div>
-                    <b>@Euros(line.PerNight)</b>
-                </div>
-            }
-            @if (Cart.Count > 0)
-            {
-                <div class="row"><button class="plain" @onclick="Cart.Clear">Empty basket</button>
-                    <strong>@Euros(Cart.PerNight) / night</strong></div>
-                <small>Dates and final availability will be checked at checkout.</small>
-            }
-        </section>
-    }
     @Body
 </div>
 
 @code {
-    private bool login, basket, busy;
+    private bool login, busy;
     private string email = "", password = "";
     private string? error;
     protected override void OnInitialized() => Cart.Changed += Refresh;
     private void Refresh() => _ = InvokeAsync(StateHasChanged);
-    private void ToggleCart() { basket = !basket; login = false; password = ""; }
-    private void ToggleLogin() { login = !login; basket = false; error = null; password = ""; }
-    private void Increase(AccommodationDto room) => Cart.Add(room);
+    private void CloseLogin() { login = false; password = ""; }
+    private void ToggleLogin() { login = !login; error = null; password = ""; }
+
     private void SignOut() { Auth.Logout(); Cart.Clear(); email = ""; }
     private async Task SignIn()
     {

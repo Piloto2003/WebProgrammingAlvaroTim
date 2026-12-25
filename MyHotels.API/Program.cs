@@ -54,6 +54,8 @@ services.AddAuthorization();
 services.AddScoped<AuthService>();
 services.AddScoped<CatalogRepository>();
 services.AddScoped<CatalogService>();
+services.AddScoped<BookingRepository>();
+services.AddScoped<BookingService>();
 services.AddProblemDetails(options => options.CustomizeProblemDetails = ctx =>
     ctx.ProblemDetails.Extensions.TryAdd("code", $"http_{ctx.ProblemDetails.Status}"));
 services.AddControllers().ConfigureApiBehaviorOptions(o =>

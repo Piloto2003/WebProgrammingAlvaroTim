@@ -1,0 +1,225 @@
+@page "/carrinho"
+@page "/cart"
+@inject CartService Cart
+@inject JwtAuthStateProvider Session
+@inject BookingClient Bookings
+@inject CatalogClient Catalog
+@implements IDisposable
+
+<main class="checkout">
+    <div class="intro">
+        <div><small>MYHOTELS · RESERVATIONS</small><h1>@(receipt is null ? "Your basket" : "Booking received")</h1></div>
+        <a class="back" href="/">Browse stays</a>
+    </div>
+    @if (receipt is { } saved)
+    {
+        <AuthorizeView Roles="Client">
+        <section class="summary receipt" role="status">
+            <small>SIMULATED PAYMENT ACCEPTED</small>
+            <h2>Reservation #@saved.Id</h2>
+            <p>@hotelName · @saved.CheckInDate.ToString("dd MMM yyyy") – @saved.CheckOutDate.ToString("dd MMM yyyy")</p>
+            <p class="row"><strong>Total paid</strong><strong>@Euros(saved.TotalAmount)</strong></p>
+            <p>Status: @saved.Status. The hotel still needs to confirm your booking.</p>
+            <p>No real money was charged.</p>
+        </section>
+        </AuthorizeView>
+    }
+    else if (Cart.Count == 0)
+    {
+        <section class="summary"><h2>Your basket is empty</h2><a class="back" href="/">Choose a room</a></section>
+    }
+    else
+    {
+        <div class="checkout-grid">
+            <section class="summary">
+                <small>YOUR STAY</small>
+                <h2>@hotelName</h2>
+                @foreach (var line in Cart.Items)
+                {
+                    <div class="booking-line" @key="line.Room.Id">
+                        <div><strong>@line.Room.Name</strong><p>@Euros(line.Room.PricePerNight) per room / night</p></div>
+                        <div class="qty">
+                            <button disabled="@busy" aria-label="@($"Remove one {line.Room.Name}")" @onclick="() => Cart.Decrease(line.Room.Id)">−</button>
+                            @line.Quantity
+                            <button disabled="@(busy || line.Quantity >= Math.Min(CheckoutLimits.MaxQuantity, line.Room.AvailableUnits))" aria-label="@($"Add one {line.Room.Name}")" @onclick="() => Increase(line.Room)">+</button>
+                        </div>
+                        <b>@Euros(line.PerNight)</b>
+                    </div>
+                }
+                <div class="row">
+                    <button class="plain" disabled="@busy" @onclick="Cart.Clear">Empty basket</button>
+                    <strong>@Euros(Cart.PerNight) / night</strong>
+                </div>
+                <p>All rooms must be in the same hotel. Availability is checked for each night at checkout.</p>
+            </section>
+            <section class="summary payment">
+                <small>CHECKOUT</small>
+                <h2>Dates &amp; payment</h2>
+                <div class="dates">
+                    <label>Check-in<input type="date" disabled="@busy" min="@Iso(Today)" @bind="arrival" @bind:after="ArrivalChanged" /></label>
+                    <label>Check-out<input type="date" disabled="@busy" min="@Iso(EarliestDeparture)" @bind="departure" @bind:after="Reset" /></label>
+                </div>
+                @if (ValidDates && !Valid)
+                {
+                    <p class="notice" role="alert">The total must be between €0.01 and @Euros(CheckoutLimits.MaxAmount). Reduce the quantity or number of nights.</p>
+                }
+                else if (Valid)
+                {
+                    <div class="row"><span>@Cart.Count room(s) × @Nights night(s)</span><strong>@Euros(Total)</strong></div>
+                }
+                else
+                {
+                    <p role="alert">Choose an arrival from today and a later departure.</p>
+                }
+                <AuthorizeView Roles="Client">
+                    <Authorized>
+                        <label class="confirm"><input type="checkbox" disabled="@(busy || !Valid || uncertain)" @bind="confirmed" />
+                            <span>I confirm this simulated payment. No money will be charged.</span></label>
+                        <button class="primary pay" disabled="@(busy || !Valid || !confirmed || uncertain)" @onclick="Pay">
+                            @(busy ? "Working…" : Valid ? $"Simulate payment · {Euros(Total)}" : "Simulate payment")
+                        </button>
+                    </Authorized>
+                    <NotAuthorized>
+                        <p>Use <strong>Sign in</strong> above to complete your booking. Your basket will stay here.</p>
+                    </NotAuthorized>
+                </AuthorizeView>
+                @if (error is not null) { <p class="notice" role="alert">@error</p> }
+                @if (uncertain)
+                {
+                    <button class="plain" disabled="@busy" @onclick="CheckHistory">Check recent reservations</button>
+                    @if (history is not null)
+                    {
+                        @foreach (var item in history.Take(5))
+                        {
+                            <p>#@item.Id · @Iso(item.CheckInDate) – @Iso(item.CheckOutDate) · @Euros(item.TotalAmount) · @item.Status</p>
+                        }
+                        <button class="plain" @onclick="AllowRetry">I checked and no booking was saved</button>
+                    }
+                }
+            </section>
+        </div>
+    }
+    @if (busy)
+    {
+        <NavigationLock ConfirmExternalNavigation="true" OnBeforeInternalNavigation="BlockNavigation" />
+    }
+</main>
+
+@code {
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly? arrival = Today.AddDays(1), departure = Today.AddDays(2);
+    private DateOnly EarliestDeparture => arrival is DateOnly day && day < DateOnly.MaxValue
+        ? day.AddDays(1) : Today.AddDays(1);
+    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private int Nights => (departure?.DayNumber ?? 0) - (arrival?.DayNumber ?? 0);
+    private decimal Total => ValidDates ? Cart.PerNight * Nights : 0;
+    private bool Valid => ValidDates && CheckoutLimits.ValidAmount(Total);
+    private bool ValidDates => arrival.HasValue && departure.HasValue && arrival.Value >= Today && Nights > 0;
+    private bool confirmed, busy, uncertain;
+    private string? error;
+    private string hotelName = "Hotel";
+    private BookingReceipt? receipt;
+    private int sessionVersion;
+    private bool disposed;
+    private BookingReceipt[]? history;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Cart.Changed += Changed;
+        Session.AuthenticationStateChanged += SessionChanged;
+        if (Cart.HotelId is not int id) return;
+        hotelName = $"Hotel #{id}";
+        try { hotelName = (await Catalog.Hotels()).FirstOrDefault(h => h.Id == id)?.Name ?? hotelName; }
+        catch (ApiException) { /* The hotel ID still identifies the property. */ }
+    }
+
+    private Task BlockNavigation(LocationChangingContext context)
+    {
+        if (busy) context.PreventNavigation();
+        return Task.CompletedTask;
+    }
+
+    // A previous client's receipt or recent history must not survive a change of identity.
+    private void SessionChanged(Task<AuthenticationState> next)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (disposed) return;
+            sessionVersion++;
+            receipt = null;
+            history = null;
+            confirmed = false;
+            uncertain = false;
+            error = null;
+            StateHasChanged();
+        });
+    }
+
+    private void Changed()
+    {
+        if (Cart.Count == 0 && !busy)
+        {
+            receipt = null;
+            history = null;
+            uncertain = false;
+        }
+        Reset();
+        _ = InvokeAsync(StateHasChanged);
+    }
+    private void Increase(AccommodationDto room) => error = Cart.Add(room);
+    private void Reset() { confirmed = false; if (!uncertain) error = null; }
+    private void ArrivalChanged()
+    {
+        if (arrival.HasValue && (!departure.HasValue || departure.Value <= arrival.Value))
+            departure = EarliestDeparture;
+        Reset();
+    }
+    private async Task Pay()
+    {
+        if (busy || uncertain || !Valid || !confirmed || Cart.Count == 0) return;
+        if (Cart.Items.Any(x => x.Room.HotelId != Cart.HotelId))
+        {
+            error = "One hotel per reservation.";
+            return;
+        }
+        var lines = Cart.Items.Select(x => new CheckoutItem(x.Room.Id, x.Quantity, x.Room.PricePerNight)).ToArray();
+        var request = new CheckoutRequest(arrival!.Value, departure!.Value, lines, confirmed);
+        busy = true;
+        error = null;
+        var version = sessionVersion;
+        try
+        {
+            var saved = await Bookings.Checkout(request);
+            if (disposed || version != sessionVersion) return;
+            receipt = saved;
+            Cart.Clear();
+        }
+        catch (ApiException ex)
+        {
+            if (disposed || version != sessionVersion) return;
+            uncertain = ex.Status is null || (int)ex.Status.Value >= 500;
+            error = uncertain ? "Payment result unknown. Check your reservations before retrying." : ex.Message;
+            confirmed = false;
+        }
+        finally { busy = false; }
+    }
+    private async Task CheckHistory()
+    {
+        busy = true;
+        var version = sessionVersion;
+        try
+        {
+            var result = await Bookings.Mine();
+            if (!disposed && version == sessionVersion) history = result;
+        }
+        catch (ApiException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+    private void AllowRetry() { uncertain = false; history = null; Reset(); }
+    public void Dispose()
+    {
+        disposed = true;
+        Cart.Changed -= Changed;
+        Session.AuthenticationStateChanged -= SessionChanged;
+    }
+}

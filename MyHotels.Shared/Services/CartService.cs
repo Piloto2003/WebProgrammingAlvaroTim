@@ -22,7 +22,11 @@ public sealed class CartService
         if (HotelId is int hotel && hotel != room.HotelId)
             return "One hotel per booking. Empty your basket before changing hotels.";
         var existing = lines.GetValueOrDefault(room.Id)?.Quantity ?? 0;
-        if (quantity < 1 || quantity > room.AvailableUnits - existing)
+        if (!CheckoutLimits.ValidAmount(room.PricePerNight))
+            return "This room has an invalid rate. Please refresh the catalog.";
+        if (!CheckoutLimits.ValidQuantity(quantity) || existing > CheckoutLimits.MaxQuantity - quantity)
+            return $"Choose between 1 and {CheckoutLimits.MaxQuantity} units of each room type.";
+        if (quantity > room.AvailableUnits - existing)
             return "That quantity is unavailable.";
         lines[room.Id] = new CartLine(room, existing + quantity);
         Changed?.Invoke();

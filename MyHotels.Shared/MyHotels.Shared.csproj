@@ -10,4 +10,7 @@
     <ProjectReference Include="../MyHotels.Contracts/MyHotels.Contracts.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="8.0.*" />
   </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' and Exists('../.vs/MyHotels/tunnel.txt')">
+    <EmbeddedResource Include="../.vs/MyHotels/tunnel.txt" LogicalName="MyHotels.DevTunnel" />
+  </ItemGroup>
 </Project>

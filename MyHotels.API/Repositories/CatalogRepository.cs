@@ -44,7 +44,13 @@ public sealed class CatalogRepository(ApplicationDbContext db)
     public Task<AccommodationDto?> Find(int id, CancellationToken ct) =>
         Rooms.Where(a => a.Id == id).Select(CatalogMapper.RoomProjection).SingleOrDefaultAsync(ct);
 
-    public Task<AccommodationDto?> Featured(CancellationToken ct) =>
-        Rooms.OrderByDescending(a => a.IsFeatured).ThenBy(a => Guid.NewGuid())
-            .Select(CatalogMapper.RoomProjection).FirstOrDefaultAsync(ct);
+    public Task<AccommodationDto?> Featured(CancellationToken ct)
+    {
+        var ranked = Rooms.OrderByDescending(a => a.IsFeatured);
+        // SQL Server uses NEWID per row. The SQLite test provider translates Random instead.
+        var shuffled = db.Database.IsSqlServer()
+            ? ranked.ThenBy(_ => Guid.NewGuid())
+            : ranked.ThenBy(_ => EF.Functions.Random());
+        return shuffled.Select(CatalogMapper.RoomProjection).FirstOrDefaultAsync(ct);
+    }
 }

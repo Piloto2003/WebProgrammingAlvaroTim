@@ -73,11 +73,12 @@
     @if (busy) { <p role="status">Loading stays…</p> }
     @if (featured is { } pick)
     {
-        <aside class="feature">
+        <aside class="feature" aria-label="Featured stay">
             <StayImage Data="pick.Image" />
             <div><small>FEATURED STAY · @HotelName(pick.HotelId)</small><h2>@pick.Name</h2>
-                <p>@Euros(pick.PricePerNight) / night</p>
+                <p>@Euros(pick.PricePerNight) / night · Up to @pick.MaxGuests guests</p>
                 <button class="primary" @onclick="() => Add(pick)">Add to basket</button>
+                <button class="plain" disabled="@busy" @onclick="RefreshPick">Shuffle stays</button>
             </div>
         </aside>
     }
@@ -99,6 +100,23 @@
     private string? message, error;
     private string HotelName(int id) => hotels.FirstOrDefault(x => x.Id == id)?.Name ?? "MyHotels";
     private static string Stars(int count) => new string('★', Math.Clamp(count, 0, 5));
+    private async Task RefreshPick()
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        var ct = lifetime.Token;
+        try
+        {
+            var next = await Catalog.Featured(ct);
+            if (next?.Id == featured?.Id) message = "Same pick this time. Try again later.";
+            featured = next;
+        }
+        catch (ApiException ex) { message = ex.Message; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { busy = false; }
+    }
+
     private void Dismiss() => message = null;
     private void Add(AccommodationDto room) => message = Cart.Add(room) ?? $"{room.Name} added to your basket.";
     protected override Task OnInitializedAsync() => Reload();

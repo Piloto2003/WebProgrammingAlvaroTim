@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../MyHotels.API/MyHotels.API.csproj" />
+    <ProjectReference Include="../../MyHotels.Shared/MyHotels.Shared.csproj" />
+  </ItemGroup>
+</Project>
